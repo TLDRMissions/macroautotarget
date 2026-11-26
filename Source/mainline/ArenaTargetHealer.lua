@@ -143,52 +143,24 @@ local function updateFriendlyDPS(unitID, rosterIndex)
     updateFriendly("#RTD", unitID, rosterIndex)
 end
 
-local checkAfterCombat, updateMacrosPending, busy
-f:SetScript("OnEvent", function(self, event)
-    if event == "PLAYER_ENTERING_WORLD" then
-        cacheMacros()
-        f:UnregisterEvent("PLAYER_ENTERING_WORLD")
-        return
-    end
+local checkAfterCombat, updateMacrosPending
 
-    if (event ~= "PLAYER_REGEN_ENABLED") and InCombatLockdown() then
+local timer = C_Timer.NewTicker(1, function() end)
+timer:Cancel()
+local timerStep = 1
+local healerIndex, tankIndex, dpsIndex, casterIndex, meleeIndex, rangedIndex = {}, {}, {}, {}, {}, {}
+local numHealer, numTank, numDPS = 0, 0, 0
+local function timerAction()
+    if InCombatLockdown() then
+        timer:Cancel()
         checkAfterCombat = true
+        timerStep = 1
         return
     end
     
-    if not macroCache then return end
-    
-    if (event == "PLAYER_REGEN_ENABLED") and (not checkAfterCombat) then
-        return
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        checkAfterCombat = false
-    end
-    
-    if busy then return end
-    
-    if event == "UPDATE_MACROS" then
-        if updateMacrosPending then return end
-        updateMacrosPending = true
-        C_Timer.After(5, function()
-            cacheMacros()
-            updateMacrosPending = false
-            f:GetScript("OnEvent")(self, "MANUAL")
-        end)
-        return
-    end
-    
-    if updateMacrosPending then return end
-    
-    busy = true
-    
-    C_Timer.After(0.2, function()
-        if InCombatLockdown() then
-            busy = false
-            checkAfterCombat = true
-            return
-        end
+    if timerStep == 1 then
+        healerIndex, tankIndex, dpsIndex, casterIndex, meleeIndex, rangedIndex = {}, {}, {}, {}, {}, {}
         
-        local healerIndex, tankIndex, dpsIndex, casterIndex, meleeIndex, rangedIndex = {}, {}, {}, {}, {}, {}
         for index = 1, 5 do
             local specID = GetArenaOpponentSpec(index)
             if (specID and specID > 0) then
@@ -212,161 +184,120 @@ f:SetScript("OnEvent", function(self, event)
                 end
             end
         end
-
-        C_Timer.After(0.2, function()
-            if InCombatLockdown() then
-                busy = false
-                checkAfterCombat = true
-                return
-            end
-            for numHealer, index in pairs(healerIndex) do
-                updateArenaHealer(index, numHealer)
-            end
-            
-            C_Timer.After(0.2, function()
-                if InCombatLockdown() then
-                    busy = false
-                    checkAfterCombat = true
-                    return
-                end
-                for numTank, index in pairs(tankIndex) do
-                    updateArenaTank(index, numTank)
-                end
-                
-                C_Timer.After(0.2, function()
-                    if InCombatLockdown() then
-                        busy = false
-                        checkAfterCombat = true
-                        return
+    elseif timerStep == 2 then
+        for numHealer, index in pairs(healerIndex) do
+            updateArenaHealer(index, numHealer)
+        end
+    elseif timerStep == 4 then
+        for numTank, index in pairs(tankIndex) do
+            updateArenaTank(index, numTank)
+        end
+    elseif timerStep == 5 then
+        for numDPS, index in pairs(dpsIndex) do
+            updateArenaDPS(index, numDPS)
+        end
+    elseif timerStep == 6 then
+        for numCaster, index in pairs(casterIndex) do
+            updateArenaCaster(index, numCaster)
+        end
+    elseif timerStep == 7 then
+        for numMelee, index in pairs(meleeIndex) do
+            updateArenaMelee(index, numMelee)
+        end
+    elseif timerStep == 8 then
+        for numRanged, index in pairs(rangedIndex) do
+            updateArenaRanged(index, numRanged)
+        end
+    elseif timerStep == 9 then
+        numHealer, numTank, numDPS = 0, 0, 0
+        local prefix = "raid"
+        
+        if IsInRaid() then
+            for index = 1, MAX_RAID_MEMBERS do
+                local name, _, _, _, _, _, _, _, _, _, _, role = GetRaidRosterInfo(index)
+                if name ~= UnitName("player") then
+                    if role == "HEALER" then
+                        numHealer = numHealer + 1
+                        updateFriendlyHealer(prefix..index, numHealer)
+                    elseif role == "TANK" then
+                        numTank = numTank + 1
+                        updateFriendlyTank(prefix..index, numTank)
+                    elseif role == "DAMAGER" then
+                        numDPS = numDPS + 1
+                        updateFriendlyDPS(prefix..index, numDPS)
                     end
-                    
-                    C_Timer.After(0.2, function()
-                        if InCombatLockdown() then
-                            busy = false
-                            checkAfterCombat = true
-                            return
-                        end
-                        for numDPS, index in pairs(dpsIndex) do
-                            updateArenaDPS(index, numDPS)
-                        end
-                        
-                        C_Timer.After(0.2, function()
-                            if InCombatLockdown() then
-                                busy = false
-                                checkAfterCombat = true
-                                return
-                            end
-                            for numCaster, index in pairs(casterIndex) do
-                                updateArenaCaster(index, numCaster)
-                            end
-                            
-                            C_Timer.After(0.2, function()
-                                if InCombatLockdown() then
-                                    busy = false
-                                    checkAfterCombat = true
-                                    return
-                                end
-                                for numMelee, index in pairs(meleeIndex) do
-                                    updateArenaMelee(index, numMelee)
-                                end
-                                
-                                C_Timer.After(0.2, function()
-                                    if InCombatLockdown() then
-                                        busy = false
-                                        checkAfterCombat = true
-                                        return
-                                    end
-                                    for numRanged, index in pairs(rangedIndex) do
-                                        updateArenaRanged(index, numRanged)
-                                    end
-                                    
-                                    --
-                                    -- ARENA / FRIENDLY SEPARATOR
-                                    --
-                                    
-                                    C_Timer.After(0.2, function()
-                                        if InCombatLockdown() then
-                                            busy = false
-                                            checkAfterCombat = true
-                                            return
-                                        end
-                                        healerIndex, tankIndex, dpsIndex = nil, nil, nil
-                                        local numHealer, numTank, numDPS = 0, 0, 0
-                                        local prefix = "raid"
-                                        
-                                        if IsInRaid() then
-                                            for index = 1, MAX_RAID_MEMBERS do
-                                                local name, _, _, _, _, _, _, _, _, _, _, role = GetRaidRosterInfo(index)
-                                                if name ~= UnitName("player") then
-                                                    if (role == "HEALER") then
-                                                        numHealer = numHealer + 1
-                                                        updateFriendlyHealer(prefix..index, numHealer)
-                                                    elseif (not tankIndex) and (role == "TANK") then
-                                                        numTank = numTank + 1
-                                                        updateFriendlyTank(prefix..index, numTank)
-                                                    elseif (not dpsIndex) and (role == "DAMAGER") then
-                                                        numDPS = numDPS + 1
-                                                        updateFriendlyDPS(prefix..index, numDPS)
-                                                    end
-                                                end
-                                            end
-                                        elseif IsInGroup() then
-                                            prefix = "party"
-                                            for index = 1, GetNumSubgroupMembers() do
-                                                local role = UnitGroupRolesAssigned(prefix..index)
-                                                if (role == "HEALER") then
-                                                    numHealer = numHealer + 1
-                                                    updateFriendlyHealer(prefix..index, numHealer)
-                                                elseif (not tankIndex) and (role == "TANK") then
-                                                    numTank = numTank + 1
-                                                    updateFriendlyTank(prefix..index, numTank)
-                                                elseif (not dpsIndex) and (role == "DAMAGER") then
-                                                    numDPS = numDPS + 1
-                                                    updateFriendlyDPS(prefix..index, numDPS)
-                                                end
-                                            end
-                                        end
-                                        
-                                        C_Timer.After(0.2, function()
-                                            if InCombatLockdown() then
-                                                busy = false
-                                                checkAfterCombat = true
-                                                return
-                                            end
-                                            for i = (numHealer+1), MAX_RAID_MEMBERS do
-                                                updateFriendlyHealer("player", i)
-                                            end
-                                            
-                                            C_Timer.After(0.2, function()
-                                                if InCombatLockdown() then
-                                                    busy = false
-                                                    checkAfterCombat = true
-                                                    return
-                                                end
-                                                for i = (numTank+1), MAX_RAID_MEMBERS do
-                                                    updateFriendlyTank("player", i)
-                                                end
-                                                
-                                                C_Timer.After(0.2, function()
-                                                    if InCombatLockdown() then
-                                                        busy = false
-                                                        checkAfterCombat = true
-                                                        return
-                                                    end
-                                                    for i = (numDPS+1), MAX_RAID_MEMBERS do
-                                                        updateFriendlyDPS("player", i)
-                                                    end
-                                                    busy = false
-                                                end)
-                                            end)
-                                        end)
-                                    end)
-                                end)
-                            end)
-                        end)
-                    end)
-                end)
-            end)
+                end
+            end
+        elseif IsInGroup() then
+            prefix = "party"
+            for index = 1, GetNumSubgroupMembers() do
+                local role = UnitGroupRolesAssigned(prefix..index)
+                if (role == "HEALER") then
+                    numHealer = numHealer + 1
+                    updateFriendlyHealer(prefix..index, numHealer)
+                elseif role == "TANK" then
+                    numTank = numTank + 1
+                    updateFriendlyTank(prefix..index, numTank)
+                elseif role == "DAMAGER" then
+                    numDPS = numDPS + 1
+                    updateFriendlyDPS(prefix..index, numDPS)
+                end
+            end
+        end
+    elseif timerStep == 10 then
+        for i = (numHealer+1), MAX_RAID_MEMBERS do
+            updateFriendlyHealer("player", i)
+        end
+    elseif timerStep == 11 then
+        for i = (numTank+1), MAX_RAID_MEMBERS do
+            updateFriendlyTank("player", i)
+        end
+    elseif timerStep == 12 then
+        for i = (numDPS+1), MAX_RAID_MEMBERS do
+            updateFriendlyDPS("player", i)
+        end
+        timerStep = 1
+        timer:Cancel()
+        return
+    end
+    
+    timerStep = timerStep + 1
+end
+
+f:SetScript("OnEvent", function(self, event)
+    if event == "PLAYER_ENTERING_WORLD" then
+        cacheMacros()
+        f:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        return
+    end
+
+    if (event ~= "PLAYER_REGEN_ENABLED") and InCombatLockdown() then
+        checkAfterCombat = true
+        return
+    end
+    
+    if not macroCache then return end
+    
+    if event == "PLAYER_REGEN_ENABLED" then
+        if checkAfterCombat then
+            checkAfterCombat = false
+        else
+            return
+        end
+    end
+    
+    if not timer:IsCancelled() then return end
+    if updateMacrosPending then return end
+    
+    if event == "UPDATE_MACROS" then
+        updateMacrosPending = true
+        C_Timer.After(5, function()
+            cacheMacros()
+            updateMacrosPending = false
+            f:GetScript("OnEvent")(self)
         end)
-    end)
+        return
+    end
+    
+    timer = C_Timer.NewTicker(0.1, timerAction)
 end)
